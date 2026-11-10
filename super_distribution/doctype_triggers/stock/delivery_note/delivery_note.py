@@ -92,18 +92,19 @@ def calculate_additional_discount(doc):
     for row in doc.pricing_rules:
         pricing_rule_name = row.get('pricing_rule')
         item_code = row.get('item_code')
+        key = row.get('child_docname') or item_code
         rule_type = row.get('custom_pricing_rule_type')
 
         if not pricing_rule_name or not item_code:
             continue
 
         # Initialize defaults if not present
-        shipping_percentage_dict.setdefault(item_code, 0)
-        shipping_amount_dict.setdefault(item_code, 0)
-        default_percentage_dict.setdefault(item_code, 0)
-        default_amount_dict.setdefault(item_code, 0)
-        cash_percentage_dict.setdefault(item_code, 0)
-        cash_amount_dict.setdefault(item_code, 0)
+        shipping_percentage_dict.setdefault(key, 0)
+        shipping_amount_dict.setdefault(key, 0)
+        default_percentage_dict.setdefault(key, 0)
+        default_amount_dict.setdefault(key, 0)
+        cash_percentage_dict.setdefault(key, 0)
+        cash_amount_dict.setdefault(key, 0)
 
         rule = pricing_rules_dict.get(pricing_rule_name)
         if not rule:
@@ -112,37 +113,50 @@ def calculate_additional_discount(doc):
         # Accumulate based on type and discount method
         if rule.rate_or_discount == 'Discount Percentage':
             if rule_type == 'Shipping':
-                shipping_percentage_dict[item_code] += flt(rule.discount_percentage)
+                shipping_percentage_dict[key] += flt(rule.discount_percentage)
             elif rule_type == 'Default':
-                default_percentage_dict[item_code] += flt(rule.discount_percentage)
+                default_percentage_dict[key] += flt(rule.discount_percentage)
             elif rule_type == 'Cash':
-                cash_percentage_dict[item_code] += flt(rule.discount_percentage)
+                cash_percentage_dict[key] += flt(rule.discount_percentage)
         elif rule.rate_or_discount == 'Discount Amount':
             if rule_type == 'Shipping':
-                shipping_amount_dict[item_code] += flt(rule.discount_amount)
+                shipping_amount_dict[key] += flt(rule.discount_amount)
             elif rule_type == 'Default':
-                default_amount_dict[item_code] += flt(rule.discount_amount)
+                default_amount_dict[key] += flt(rule.discount_amount)
             elif rule_type == 'Cash':
-                cash_amount_dict[item_code] += flt(rule.discount_amount)
+                cash_amount_dict[key] += flt(rule.discount_amount)
 
     # Apply calculated discounts to items
     for row in doc.items:
+        # A free-item row's discount is already fully determined (100%, by
+        # whatever granted it -- e.g. elwafa_ecommerce's Mobile Banner free
+        # item promotion) and must never be re-derived from this item_code's
+        # OTHER rows' pricing rules: these dicts used to be keyed by item_code alone
+        # (default_percentage_dict etc., built from doc.pricing_rules), so a
+        # free row sharing item_code with a paid row that legitimately has a
+        # Default pricing rule would otherwise have that same rule's discount
+        # stamped onto it too, overwriting its 100% down to that rule's rate
+        # and letting a later validate() (e.g. on submit) recompute a
+        # non-zero rate for it.
+        if row.get('is_free_item'):
+            continue
         item_code = row.get('item_code')
+        key = row.name if row.name in default_amount_dict else item_code
         base_amount = flt(row.get('price_list_rate'))
         qty = flt(row.get('qty'))
 
         # Shipping discount
-        shipping_discount = (base_amount * shipping_percentage_dict.get(item_code, 0) / 100) + shipping_amount_dict.get(item_code, 0)
+        shipping_discount = (base_amount * shipping_percentage_dict.get(key, 0) / 100) + shipping_amount_dict.get(key, 0)
         row.custom_shipping_discount = min(shipping_discount, base_amount) if row.get('custom_apply_shipping_discount') else 0
         row.custom_shipping_ = (row.custom_shipping_discount / base_amount * 100) if base_amount and row.get('custom_apply_shipping_discount') else 0
 
         # Cash discount
-        cash_discount = (base_amount * cash_percentage_dict.get(item_code, 0) / 100) + cash_amount_dict.get(item_code, 0)
+        cash_discount = (base_amount * cash_percentage_dict.get(key, 0) / 100) + cash_amount_dict.get(key, 0)
         row.custom_cash_discount = min(cash_discount, base_amount) if row.get('custom_apply_cash_discount') else 0
         row.custom_cash_ = (row.custom_cash_discount / base_amount * 100) if base_amount and row.get('custom_apply_cash_discount') else 0
 
         # Default discount
-        default_discount = (base_amount * default_percentage_dict.get(item_code, 0) / 100) + default_amount_dict.get(item_code, 0)
+        default_discount = (base_amount * default_percentage_dict.get(key, 0) / 100) + default_amount_dict.get(key, 0)
         row.custom_discount_amount = min(default_discount, base_amount)
         row.custom_discount__on_price_list_rate_with_margin = (row.custom_discount_amount / base_amount * 100) if base_amount else 0
 
