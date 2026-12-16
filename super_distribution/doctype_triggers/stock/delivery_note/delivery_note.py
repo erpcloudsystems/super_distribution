@@ -1,6 +1,8 @@
 from __future__ import unicode_literals
 import frappe
 
+from super_distribution.pricing_rule_table import rebuild_pricing_rule_table
+
 @frappe.whitelist()
 def before_insert(doc, method=None):
     pass
@@ -17,6 +19,7 @@ def before_validate(doc, method=None):
 @frappe.whitelist()
 def validate(doc, method=None):
     # Calculate shipping and cash discount 
+    rebuild_pricing_rule_table(doc)
     calculate_additional_discount(doc)
     
 @frappe.whitelist()

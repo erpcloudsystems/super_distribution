@@ -10,6 +10,8 @@ from erpnext.accounts.doctype.pricing_rule.utils import (
 
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 
+from super_distribution.pricing_rule_table import rebuild_pricing_rule_table
+
 @frappe.whitelist()
 def before_insert(doc, method=None):
     pass
@@ -60,11 +62,11 @@ def before_validate(doc, method=None):
 
     validate_apply_additional_discount(doc)
     calculate_additional_discount(doc)
-    keep_source_rate(doc)
 
 @frappe.whitelist()
 def validate(doc, method=None):
     calculate_tax_per_unit(doc)
+    rebuild_pricing_rule_table(doc)
 
     # if doc.custom_mobile == 1 and doc.get("items"):
     #     for item in doc.items:
@@ -436,44 +438,6 @@ def set_pricing_rule_details(self, item_row, args):
                 "custom_pricing_rule_type": pricing_rule_type,
             },
         )
-
-# Pricing fields a mapped invoice row takes from the Delivery Note / Sales Order row it bills
-SOURCE_RATE_FIELDS = (
-    "price_list_rate",
-    "rate",
-    "discount_percentage",
-    "discount_amount",
-    "margin_type",
-    "margin_rate_or_amount",
-    "pricing_rules",
-)
-
-
-def keep_source_rate(doc):
-    """With 'Maintain Same Rate Throughout Sales Cycle' on, a row made from a Delivery Note
-    or Sales Order must keep that row's price. Since v16 the pricing-rule details table is
-    not copied to mapped documents, so recalculating the row can drop the rule's discount
-    and fall back to the price list rate (ISS-2026-13641). Copy the source row's pricing."""
-    if doc.docstatus != 0 or doc.get("is_return") or doc.get("is_internal_customer"):
-        return
-    if not frappe.db.get_single_value("Selling Settings", "maintain_same_sales_rate"):
-        return
-
-    for row in doc.get("items") or []:
-        if row.get("dn_detail"):
-            source_doctype, source_name = "Delivery Note Item", row.dn_detail
-        elif row.get("so_detail"):
-            source_doctype, source_name = "Sales Order Item", row.so_detail
-        else:
-            continue
-
-        source = frappe.db.get_value(source_doctype, source_name, SOURCE_RATE_FIELDS, as_dict=True)
-        if not source or flt(row.rate, row.precision("rate")) == flt(source.rate, row.precision("rate")):
-            continue
-
-        for fieldname in SOURCE_RATE_FIELDS:
-            row.set(fieldname, source.get(fieldname))
-
 
 def calculate_tax_per_unit(doc):
     if doc.items:
