@@ -11,9 +11,6 @@ def rebuild_pricing_rule_table(doc):
 	so rebuild it from the rows - one line per item code and rule, so an item on two rows is
 	not discounted twice (ISS-2026-13641).
 	"""
-	if doc.get("ignore_pricing_rule"):
-		return
-
 	doc.set("pricing_rules", [])
 	seen = set()
 	rule_types = {}

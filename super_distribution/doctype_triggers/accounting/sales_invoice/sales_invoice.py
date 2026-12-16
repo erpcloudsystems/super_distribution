@@ -61,6 +61,9 @@ def before_validate(doc, method=None):
     #         set_pricing_rule_details(doc, item, args)
 
     validate_apply_additional_discount(doc)
+    # The table must be filled before the discount split below reads it, or every row's
+    # discount is reset to 0 and its rate falls back to the price list rate (ISS-2026-13641)
+    rebuild_pricing_rule_table(doc)
     calculate_additional_discount(doc)
 
 @frappe.whitelist()
